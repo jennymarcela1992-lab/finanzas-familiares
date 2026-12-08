@@ -47,7 +47,7 @@ export default function VehiculoScreen() {
   // pico y placa / gasto
   const [ppEn, setPpEn] = useState<string | null>(null);
   const [ppDesde, setPpDesde] = useState(hoyISO());
-  const [ppDia, setPpDia] = useState(1);
+  const [ppDia, setPpDia] = useState<number | null>(null);
   const [gastoEn, setGastoEn] = useState<string | null>(null);
   const [gItem, setGItem] = useState("");
   const [gValor, setGValor] = useState("");
@@ -60,6 +60,8 @@ export default function VehiculoScreen() {
   function abrirNuevo() {
     if (mostrarForm && !editandoId) return setMostrarForm(false);
     setForm(FORM_VACIO);
+    setPpDia(null);
+    setPpDesde(hoyISO());
     setEditandoId(null);
     setMostrarForm(true);
   }
@@ -82,6 +84,8 @@ export default function VehiculoScreen() {
       prenda: v.prenda ?? "",
       propietarios: v.propietarios ?? "",
     });
+    setPpDia(null);
+    setPpDesde(hoyISO());
     setEditandoId(v.id);
     setMostrarForm(true);
   }
@@ -110,8 +114,11 @@ export default function VehiculoScreen() {
     };
     setGuardando(true);
     try {
+      let id = editandoId;
       if (editandoId) await editarVehiculo(editandoId, datos);
-      else await crearVehiculo(datos);
+      else id = await crearVehiculo(datos);
+      if (id && datos.generaIngresos && ppDia !== null) await agregarPicoPlaca(id, ppDesde, ppDia);
+      setPpDia(null);
       setMostrarForm(false);
     } catch (e: any) {
       Alert.alert("Error", e.message ?? "No se pudo guardar.");
@@ -386,7 +393,9 @@ export default function VehiculoScreen() {
             <PrimaryButton
               title="Guardar pico y placa"
               onPress={() =>
-                agregarPicoPlaca(v.id, ppDesde, ppDia)
+                ppDia === null
+                  ? Alert.alert("Falta el día", "Elige el día de pico y placa.")
+                  : agregarPicoPlaca(v.id, ppDesde, ppDia)
                   .then(() => setPpEn(null))
                   .catch((e) => Alert.alert("Error", e.message))
               }
@@ -464,7 +473,31 @@ export default function VehiculoScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
-                <Text style={styles.ayuda}>El día de pico y placa se configura en el vehículo, con la fecha desde la que aplica.</Text>
+                <Text style={styles.label}>Pico y placa</Text>
+                {(vehiculos.find((x) => x.id === editandoId)?.picoPlaca ?? []).map((p) => (
+                  <View key={p.id} style={styles.ppFila}>
+                    <Text style={[styles.listaTxt, { flex: 1 }]}>
+                      Desde {formatoFecha(p.desde)}: <Text style={{ fontWeight: "700" }}>{NOMBRES_DIAS[p.dia_semana]}</Text>
+                    </Text>
+                    <TouchableOpacity onPress={() => borrarPicoPlaca(p.id).catch((e) => Alert.alert("Error", e.message))}>
+                      <Ionicons name="close-circle-outline" size={16} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+                <Text style={styles.ayuda}>{editandoId ? "Para cambiarlo, elige el nuevo día y desde qué fecha aplica. Los días anteriores conservan el anterior." : "Elige el día de pico y placa y desde qué fecha aplica (opcional)."}</Text>
+                <View style={styles.chips}>
+                  {NOMBRES_DIAS.map((n, i) => (
+                    <TouchableOpacity key={n} onPress={() => setPpDia(ppDia === i ? null : i)} style={[styles.chip, ppDia === i && styles.chipActivo]}>
+                      <Text style={[styles.chipTxt, ppDia === i && styles.chipTxtActivo]}>{n}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {ppDia !== null && (
+                  <>
+                    <Text style={styles.label}>Pico y placa aplica desde</Text>
+                    <FechaInput value={ppDesde} onChange={setPpDesde} />
+                  </>
+                )}
               </>
             )}
             <PrimaryButton title={editandoId ? "Guardar cambios" : "Crear vehículo"} onPress={guardarVehiculo} loading={guardando} />

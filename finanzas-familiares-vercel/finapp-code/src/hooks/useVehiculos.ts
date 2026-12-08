@@ -241,9 +241,10 @@ export function useVehiculos() {
   }
 
   async function crearVehiculo(d: DatosVehiculo) {
-    const { error: err } = await supabase.from("vehiculos").insert(filaV(d));
+    const { data, error: err } = await supabase.from("vehiculos").insert(filaV(d)).select("id").single();
     if (err) throw err;
     await cargar();
+    return String(data.id);
   }
 
   async function editarVehiculo(id: string, d: DatosVehiculo) {
