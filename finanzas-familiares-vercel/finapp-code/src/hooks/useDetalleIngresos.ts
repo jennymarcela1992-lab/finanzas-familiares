@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../config/supabase";
 import { moverMes } from "./useDashboard";
+import { todosLosDestinos, valorComoIngreso } from "../utils/destinosPrestamo";
 
 export interface LineaDetalle {
   titulo: string;
@@ -100,7 +101,14 @@ export function useDetalleIngresos(mes: string) {
         .filter((p) => p.direccion === "nos_prestan" && String(p.fecha).slice(0, 7) === mes)
         .map((p) => ({ titulo: `Préstamo recibido de ${p.quien_presta ?? "un tercero"}`, sub: dia(p.fecha), valor: Number(p.monto) }));
 
-      const desembolsos: LineaDetalle[] = lista(rDes).map((x) => ({ titulo: nombre(deudas, x.deuda_id, "Crédito"), sub: `${dia(x.fecha)} · dinero recibido del prestamista`, valor: Number(x.valor) }));
+      const destinos = await todosLosDestinos();
+      const desembolsos: LineaDetalle[] = lista(rDes)
+        .map((x) => {
+          const { cuenta, aActivos } = valorComoIngreso(String(x.id), Number(x.valor), destinos);
+          const extra = aActivos > 0 ? ` · ${Math.round(aActivos).toLocaleString("es-CO")} fue a un vehículo, propiedad u otro crédito (no cuenta como ingreso)` : "";
+          return { titulo: nombre(deudas, x.deuda_id, "Crédito"), sub: `${dia(x.fecha)} · dinero recibido del prestamista${extra}`, valor: cuenta };
+        })
+        .filter((l) => l.valor > 0);
 
       if (vivo) setDetalle({ arriendos, vehiculo, inversiones, prestamos: [...cobrados, ...recibidos], desembolsos });
     })().catch(() => vivo && setDetalle(VACIO));

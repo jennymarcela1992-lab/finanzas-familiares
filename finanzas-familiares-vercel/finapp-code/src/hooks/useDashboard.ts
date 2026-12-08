@@ -1,3 +1,4 @@
+import { todosLosDestinos, valorComoIngreso } from "../utils/destinosPrestamo";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "../config/supabase";
 import { todo } from "../utils/consultas";
@@ -112,7 +113,8 @@ export function useDashboard(mes: string) {
       supabase.from("abonos_prestamo").select("*").gte("fecha", desde).lt("fecha", hasta),
       supabase.from("movimientos_inversion").select("tipo, monto, fecha").gte("fecha", desde).lt("fecha", hasta),
     ]);
-    const rDes = await supabase.from("desembolsos_deuda").select("deuda_id, valor, fecha");
+    const rDes = await supabase.from("desembolsos_deuda").select("id, deuda_id, valor, fecha");
+    const destinosTodos = await todosLosDestinos();
     const desembolsosTodos = (rDes.error ? [] : rDes.data ?? []) as any[];
     const [rG, rArr, rVeh, rPV, rCu, rDeu, rAb, rMet, rApo, rProp, rPag] = await Promise.all([
       todo(() => supabase.from("gastos").select("id, fecha, valor, valor_cop, rubro, borrado, deuda_id").gte("fecha", desde).lt("fecha", hasta).order("id")),
@@ -217,7 +219,8 @@ export function useDashboard(mes: string) {
 
     desembolsosTodos.forEach((x) => {
       const b = porMes.get(mesDe(x.fecha));
-      if (b) b.desembolsos += Number(x.valor);
+      // lo que se fue a un vehículo, propiedad u otro crédito no es ingreso del mes
+      if (b) b.desembolsos += valorComoIngreso(String(x.id), Number(x.valor), destinosTodos).cuenta;
     });
 
     porMes.forEach((b) => {

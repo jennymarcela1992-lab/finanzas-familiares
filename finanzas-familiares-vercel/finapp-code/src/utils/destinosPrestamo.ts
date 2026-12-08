@@ -86,3 +86,20 @@ export function textoDestino(f: Pick<DestinoPrestamoRow, "tipo" | "destino_id">,
       return "Otro";
   }
 }
+
+/** Tipos de destino que NO cuentan como ingreso del mes: el dinero fue a un vehículo, una propiedad o a pagar otro crédito. */
+const NO_ES_INGRESO: TipoDestino[] = ["vehiculo", "propiedad", "credito"];
+
+/** Cuánto de un aumento de préstamo cuenta como ingreso (lo destinado a caja, a "otro" o sin destinar). */
+export function valorComoIngreso(desembolsoId: string, valor: number, destinos: { desembolso_id: string | null; tipo: string; valor: number }[]): { cuenta: number; aActivos: number } {
+  const aActivos = destinos
+    .filter((d) => d.desembolso_id === String(desembolsoId) && NO_ES_INGRESO.includes(d.tipo as TipoDestino))
+    .reduce((s, d) => s + Number(d.valor), 0);
+  const noCuenta = Math.min(valor, aActivos);
+  return { cuenta: Math.max(0, valor - noCuenta), aActivos: noCuenta };
+}
+
+/** Todos los destinos (vacío si todavía no se corrió el SQL). */
+export async function todosLosDestinos(): Promise<DestinoPrestamoRow[]> {
+  return (await cargarDestinos()).filas;
+}
