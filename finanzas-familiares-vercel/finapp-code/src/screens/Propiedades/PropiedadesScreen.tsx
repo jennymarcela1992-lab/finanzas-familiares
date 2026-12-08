@@ -32,6 +32,7 @@ const CONTRATO_VACIO = {
   diaPago: "5",
   duracion: "12",
   aplicaIpc: true,
+  ajusteMayo: false,
 };
 type FormContrato = typeof CONTRATO_VACIO;
 
@@ -43,7 +44,7 @@ function leerContrato(c: FormContrato): DatosContrato | string {
   if (!(canon > 0)) return "Escribe el valor del arriendo (canon) al iniciar el contrato.";
   if (!(dia >= 1 && dia <= 31)) return "El día de pago debe estar entre 1 y 31.";
   if (!(dur >= 1 && dur <= 120)) return "La duración del contrato debe estar entre 1 y 120 meses.";
-  return { arrendatario: c.arrendatario.trim() || undefined, fechaInicio: c.fechaInicio, canonInicial: canon, diaPago: dia, duracionMeses: dur, aplicaIpc: c.aplicaIpc };
+  return { arrendatario: c.arrendatario.trim() || undefined, fechaInicio: c.fechaInicio, canonInicial: canon, diaPago: dia, duracionMeses: dur, aplicaIpc: c.aplicaIpc, ajusteMayo: c.ajusteMayo };
 }
 
 export default function PropiedadesScreen() {
@@ -223,6 +224,7 @@ export default function PropiedadesScreen() {
             diaPago: String(c.dia_pago),
             duracion: String(c.duracion_meses),
             aplicaIpc: c.aplica_ipc,
+            ajusteMayo: c.ajuste_mayo === true,
           }
         : { ...CONTRATO_VACIO, diaPago: String(p.contratos[0]?.dia_pago ?? 5), canon: p.contratos[0] ? Math.round(p.arriendo.valor || p.contratos[0].canon_inicial).toLocaleString("es-CO") : "" }
     );
@@ -295,26 +297,34 @@ export default function PropiedadesScreen() {
   function bannerIpc(p: PropiedadConDetalle) {
     const v = p.arriendo;
     const out: React.ReactNode[] = [];
+    const proy = !!v.proyectado;
+    // IPC proyectado: se guarda con anio = 10000 + año (ver utils/arriendo.ts)
+    const valorDe = (anio: number) => ipc[proy ? 10000 + anio : anio];
+    const guardarDe = (anio: number, valor: number) => guardarIpc(proy ? 10000 + anio : anio, valor);
     v.ajustes
       .filter((x) => x.pendiente)
       .forEach((x) =>
         out.push(
           <View key={`f${x.fecha}`} style={styles.ipcPide}>
             <Text style={styles.ipcPideTxt}>
-              El contrato se renovó el {formatoFecha(x.fecha)}. Escribe el IPC de {x.anioIpc} para subir el arriendo desde esa fecha:
+              {proy
+                ? `El 1 de mayo de ${x.anioIpc} el arriendo debía subir. Escribe el IPC proyectado de ${x.anioIpc} para aplicar el aumento desde esa fecha:`
+                : `El contrato se renovó el ${formatoFecha(x.fecha)}. Escribe el IPC de ${x.anioIpc} para subir el arriendo desde esa fecha:`}
             </Text>
-            <FilaIpc anio={x.anioIpc} valor={ipc[x.anioIpc]} guardar={guardarIpc} />
+            <FilaIpc anio={x.anioIpc} valor={valorDe(x.anioIpc)} guardar={guardarDe} />
           </View>
         )
       );
     const prox = v.proximoIpc;
-    if (prox && prox.falta && diasEntre(hoyISO(), prox.fecha) <= 45 && !v.ipcFaltante.includes(prox.anioIpc))
+    if (prox && prox.falta && diasEntre(hoyISO(), prox.fecha) <= (proy ? 120 : 45) && !v.ipcFaltante.includes(prox.anioIpc))
       out.push(
         <View key="prox" style={styles.ipcPide}>
           <Text style={styles.ipcPideTxt}>
-            El contrato vence el {formatoFecha(prox.fecha)} y el arriendo sube con el IPC de {prox.anioIpc}. Escríbelo cuando el DANE lo publique (enero):
+            {proy
+              ? `El 1 de mayo de ${prox.anioIpc} el arriendo sube con el IPC proyectado. Escríbelo desde ahora:`
+              : `El contrato vence el ${formatoFecha(prox.fecha)} y el arriendo sube con el IPC de ${prox.anioIpc}. Escríbelo cuando el DANE lo publique (enero):`}
           </Text>
-          <FilaIpc anio={prox.anioIpc} valor={ipc[prox.anioIpc]} guardar={guardarIpc} />
+          <FilaIpc anio={prox.anioIpc} valor={valorDe(prox.anioIpc)} guardar={guardarDe} />
         </View>
       );
     return out;
@@ -359,7 +369,7 @@ export default function PropiedadesScreen() {
             <Text style={styles.ipcTexto}>
               Contrato desde {formatoFecha(c.fecha_inicio)} por {c.duracion_meses} meses
               {p.arriendo.proximoAjuste ? ` · vence/renueva el ${formatoFecha(p.arriendo.proximoAjuste)}` : ""}
-              {c.aplica_ipc ? "" : " · sin aumento por IPC"}
+              {c.aplica_ipc ? (c.ajuste_mayo ? " · sube cada 1 de mayo con el IPC proyectado" : "") : " · sin aumento por IPC"}
             </Text>
           )}
           {p.arriendo.ultimoAjuste && (
@@ -556,6 +566,12 @@ export default function PropiedadesScreen() {
           <Text style={[typography.body, { flex: 1 }]}>Subir con el IPC del año anterior en cada vencimiento</Text>
           <Switch value={formContrato.aplicaIpc} onValueChange={cambiarC("aplicaIpc")} trackColor={{ true: colors.primary }} />
         </View>
+        {formContrato.aplicaIpc && (
+          <View style={styles.switchFila}>
+            <Text style={[typography.body, { flex: 1 }]}>Subir cada 1 de mayo con el IPC proyectado (que tú escribes), en vez del vencimiento del contrato</Text>
+            <Switch value={formContrato.ajusteMayo} onValueChange={cambiarC("ajusteMayo")} trackColor={{ true: colors.primary }} />
+          </View>
+        )}
         <Text style={styles.label}>Día del mes en que se paga el arriendo</Text>
         <TextInput style={styles.input} placeholder="Ej. 5" placeholderTextColor={colors.textMuted} value={formContrato.diaPago} onChangeText={cambiarC("diaPago")} keyboardType="numeric" />
       </>

@@ -87,6 +87,7 @@ export interface DatosContrato {
   diaPago: number;
   duracionMeses: number;
   aplicaIpc: boolean;
+  ajusteMayo?: boolean; // sube cada 1 de mayo con el IPC proyectado
 }
 
 const VALOR_VACIO: ValorArriendo = { valor: 0, ultimoAjuste: null, proximoAjuste: null, ipcFaltante: [], ajustes: [], proximoIpc: null };
@@ -324,9 +325,16 @@ export function usePropiedades() {
       duracion_meses: c.duracionMeses,
       aplica_ipc: c.aplicaIpc,
     };
-    const { error: err } = contratoId
-      ? await supabase.from("contratos_arriendo").update(filaC).eq("id", contratoId)
-      : await supabase.from("contratos_arriendo").insert(filaC);
+    // la columna ajuste_mayo solo se envía si hace falta, para no fallar si todavía no se corrió el SQL
+    const conMayo = { ...filaC, ajuste_mayo: !!c.ajusteMayo };
+    const necesitaMayo = !!c.ajusteMayo || !!contratoId;
+    const guardar = (fila: any) =>
+      contratoId ? supabase.from("contratos_arriendo").update(fila).eq("id", contratoId) : supabase.from("contratos_arriendo").insert(fila);
+    let { error: err } = await guardar(necesitaMayo ? conMayo : filaC);
+    if (err && /ajuste_mayo/.test(err.message)) {
+      if (c.ajusteMayo) throw new Error("Falta correr el archivo supabase_ajuste_mayo.sql en Supabase.");
+      ({ error: err } = await guardar(filaC));
+    }
     if (err) throw new Error(err.message.includes("contratos_arriendo") ? "Falta correr el archivo sql/9 en Supabase para manejar contratos." : err.message);
     await sincronizarPropiedad(propiedadId);
     if (recargar) await cargar();

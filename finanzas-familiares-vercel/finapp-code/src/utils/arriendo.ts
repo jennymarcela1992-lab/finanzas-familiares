@@ -17,6 +17,8 @@ export interface ValorArriendo {
   ajustes: { fecha: string; anioIpc: number; ipc: number | null; valor: number; pendiente?: boolean }[];
   /** Próxima renovación y el IPC que se necesita para el aumento (si aún no está registrado). */
   proximoIpc: { fecha: string; anioIpc: number; falta: boolean } | null;
+  /** true = el aumento es cada 1 de mayo con el IPC proyectado (se guarda en ipc[10000 + año]). */
+  proyectado?: boolean;
 }
 
 export interface ContratoArriendo {
@@ -28,6 +30,7 @@ export interface ContratoArriendo {
   dia_pago: number;
   duracion_meses: number;
   aplica_ipc: boolean;
+  ajuste_mayo?: boolean; // sube cada 1 de mayo con el IPC proyectado
   fecha_fin: string | null;
   motivo_fin: string | null;
 }
@@ -46,6 +49,7 @@ export function contratosDe(prop: any, filas: any[] | null): ContratoArriendo[] 
         dia_pago: Number(c.dia_pago ?? 5),
         duracion_meses: Number(c.duracion_meses) || 12,
         aplica_ipc: c.aplica_ipc !== false,
+        ajuste_mayo: c.ajuste_mayo === true,
         fecha_fin: c.fecha_fin ? String(c.fecha_fin).slice(0, 10) : null,
         motivo_fin: c.motivo_fin ?? null,
       }))
@@ -79,7 +83,43 @@ export function contratoActivo(contratos: ContratoArriendo[], fecha: string = ho
  * con el IPC del año calendario anterior a esa fecha. Si ese IPC no está registrado, el aumento queda pendiente
  * (el canon no sube) hasta que se escriba.
  */
+export const CLAVE_IPC_PROYECTADO = 10000; // el IPC proyectado de un año se guarda en la tabla de IPC con anio = 10000 + año
+
+/** Contrato que sube cada 1 de mayo con el IPC proyectado de ese año (el primer mayo después de empezar). */
+function canonConAjusteMayo(c: ContratoArriendo, ipc: Record<number, number>, fecha: string): ValorArriendo {
+  let valor = Number(c.canon_inicial);
+  const ajustes: ValorArriendo["ajustes"] = [];
+  const faltante: number[] = [];
+  let anio = Number(c.fecha_inicio.slice(0, 4));
+  if (`${anio}-05-01` <= c.fecha_inicio) anio++;
+  const limite = c.fecha_fin && c.fecha_fin < fecha ? c.fecha_fin : fecha;
+  while (`${anio}-05-01` <= limite && anio < 2200) {
+    const v = ipc[CLAVE_IPC_PROYECTADO + anio];
+    if (v === undefined || v === null || isNaN(Number(v))) {
+      faltante.push(anio);
+      ajustes.push({ fecha: `${anio}-05-01`, anioIpc: anio, ipc: null, valor, pendiente: true });
+    } else {
+      valor = Math.round(valor * (1 + Number(v) / 100));
+      ajustes.push({ fecha: `${anio}-05-01`, anioIpc: anio, ipc: Number(v), valor });
+    }
+    anio++;
+  }
+  const hechos = ajustes.filter((a) => !a.pendiente);
+  const ultimo = hechos[hechos.length - 1];
+  const activo = !c.fecha_fin || c.fecha_fin >= fecha;
+  return {
+    valor,
+    ultimoAjuste: ultimo ? { fecha: ultimo.fecha, ipc: ultimo.ipc ?? 0, anioIpc: ultimo.anioIpc } : null,
+    proximoAjuste: activo ? `${anio}-05-01` : null,
+    ipcFaltante: faltante,
+    ajustes,
+    proximoIpc: activo ? { fecha: `${anio}-05-01`, anioIpc: anio, falta: ipc[CLAVE_IPC_PROYECTADO + anio] === undefined } : null,
+    proyectado: true,
+  };
+}
+
 export function canonVigente(c: ContratoArriendo, ipc: Record<number, number>, fecha: string = hoyISO()): ValorArriendo {
+  if (c.ajuste_mayo && c.aplica_ipc) return canonConAjusteMayo(c, ipc, fecha);
   let valor = Number(c.canon_inicial);
   const ajustes: ValorArriendo["ajustes"] = [];
   const faltante: number[] = [];
