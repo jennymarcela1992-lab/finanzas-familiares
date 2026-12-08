@@ -179,14 +179,26 @@ async function procesarArriendosAutomaticos() {
       if (!(valor > 0)) continue;
       const { data: ya } = await supabase.from("arriendos_recibidos").select("id").eq("propiedad_id", p.id).eq("mes", mes).limit(1);
       if (ya && ya.length) continue;
-      await supabase.from("arriendos_recibidos").insert({
-        propiedad_id: p.id,
-        monto: valor,
-        mes,
-        fecha: dia,
-        nota: "Arriendo automático",
-        ...(c.id ? { contrato_id: c.id } : {}),
-      });
+      const { data: nuevo } = await supabase
+        .from("arriendos_recibidos")
+        .insert({
+          propiedad_id: p.id,
+          monto: valor,
+          mes,
+          fecha: dia,
+          nota: "Arriendo automático",
+          ...(c.id ? { contrato_id: c.id } : {}),
+        })
+        .select()
+        .single();
+      // si la propiedad tiene un crédito de destino, el arriendo se abona a él
+      if (nuevo && p.arriendo_deuda_id) {
+        try {
+          await registrarPagoDeuda({ deudaId: p.arriendo_deuda_id, valor, fecha: dia, origen: "arriendo", pagadoPor: `Arriendo ${p.nombre ?? ""}`.trim(), arriendoId: nuevo.id });
+        } catch {
+          // el arriendo queda registrado; el abono se puede enviar a mano desde Propiedades
+        }
+      }
     }
   }
 }

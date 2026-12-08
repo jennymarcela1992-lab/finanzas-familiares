@@ -61,6 +61,8 @@ export default function PropiedadesScreen() {
     terminarContrato,
     eliminarContrato,
     registrarArriendoRecibido,
+    enviarArriendoACredito,
+    fijarDestinoAutomatico,
     eliminarArriendo,
     guardarIpc,
   } = usePropiedades();
@@ -211,6 +213,16 @@ export default function PropiedadesScreen() {
       { text: "Cancelar", style: "cancel" },
       { text: "Borrar", style: "destructive", onPress: () => eliminarArriendo(a).then(recargarDeudas).catch((e) => Alert.alert("Error", e.message)) },
     ]);
+  }
+
+  function enviarAlCredito(p: PropiedadConDetalle, a: ArriendoRow) {
+    const libre = Math.round(Number(a.monto) - Number(a.abonado ?? 0));
+    if (!p.creditos.length) return Alert.alert("Sin crédito", "Esta propiedad no tiene un crédito asociado. Asócialo en Deudas, en el crédito.");
+    const botones = p.creditos.slice(0, 3).map((c) => ({
+      text: c.nombre,
+      onPress: () => enviarArriendoACredito(a, c.id, libre).then(recargarDeudas).catch((e) => Alert.alert("Error", e.message)),
+    }));
+    Alert.alert("Enviar al crédito", `¿Abonar ${pesos(libre)} del arriendo de ${nombreMes(a.mes)} a cuál crédito?`, [{ text: "Cancelar", style: "cancel" }, ...botones]);
   }
 
   // ---------- Contratos ----------
@@ -535,15 +547,41 @@ export default function PropiedadesScreen() {
               <>
                 <Text style={[styles.label, { marginTop: spacing.sm }]}>Arriendos recibidos</Text>
                 {p.arriendos.length === 0 && <Text style={styles.listaTexto}>Todavía no hay arriendos registrados.</Text>}
-                {p.arriendos.slice(0, 12).map((a) => (
-                  <TouchableOpacity key={a.id} style={styles.arriendoFila} onPress={() => confirmarBorrarArriendo(a)}>
-                    <Text style={[styles.listaTexto, { flex: 1 }]}>
-                      {nombreMes(a.mes)} · {pesos(Number(a.monto))} · recibido {formatoFecha(a.fecha)}
-                      {a.destino_persona ? ` · para ${a.destino_persona}` : ""}
-                    </Text>
-                    <Ionicons name="close-circle-outline" size={15} color={colors.textMuted} />
-                  </TouchableOpacity>
-                ))}
+                {p.arriendos.slice(0, 12).map((a) => {
+                  const libre = Number(a.monto) - Number(a.abonado ?? 0);
+                  return (
+                    <View key={a.id}>
+                      <TouchableOpacity style={styles.arriendoFila} onPress={() => confirmarBorrarArriendo(a)}>
+                        <Text style={[styles.listaTexto, { flex: 1 }]}>
+                          {nombreMes(a.mes)} · {pesos(Number(a.monto))} · recibido {formatoFecha(a.fecha)}
+                          {a.destino_persona ? ` · para ${a.destino_persona}` : ""}
+                          {Number(a.abonado) > 0 ? ` · abonado al crédito ${pesos(Number(a.abonado))}` : ""}
+                        </Text>
+                        <Ionicons name="close-circle-outline" size={15} color={colors.textMuted} />
+                      </TouchableOpacity>
+                      {libre > 0.5 && p.creditos.length > 0 && (
+                        <TouchableOpacity onPress={() => enviarAlCredito(p, a)} style={{ paddingBottom: 4 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: colors.primary }}>+ Enviar {pesos(libre)} al crédito (no se ha abonado)</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  );
+                })}
+                {p.creditos.length > 0 && (
+                  <View style={{ marginTop: spacing.sm }}>
+                    <Text style={styles.label}>Los arriendos automáticos se abonan a:</Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                      <TouchableOpacity style={[styles.chip, !p.arriendo_deuda_id && styles.chipActivo]} onPress={() => fijarDestinoAutomatico(p.id, null).catch((e) => Alert.alert("Error", e.message))}>
+                        <Text style={[styles.chipText, !p.arriendo_deuda_id && styles.chipTextActivo]}>Queda en el hogar</Text>
+                      </TouchableOpacity>
+                      {p.creditos.map((c) => (
+                        <TouchableOpacity key={c.id} style={[styles.chip, p.arriendo_deuda_id === c.id && styles.chipActivo]} onPress={() => fijarDestinoAutomatico(p.id, c.id).catch((e) => Alert.alert("Error", e.message))}>
+                          <Text style={[styles.chipText, p.arriendo_deuda_id === c.id && styles.chipTextActivo]}>{c.nombre}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                )}
               </>
             )}
           </View>

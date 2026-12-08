@@ -15,6 +15,7 @@ export interface ArriendoRow {
   fecha: string;
   destino_persona: string | null;
   nota: string | null;
+  abonado?: number; // cuánto de este arriendo ya se abonó a créditos
 }
 
 export interface CreditoDePropiedad {
@@ -51,6 +52,7 @@ export interface PropiedadConDetalle {
   dia_pago_arriendo: number;
   credito_id: string | null;
   genera_ingresos: boolean; // false = uso propio: solo patrimonio y gastos
+  arriendo_deuda_id?: string | null; // crédito al que van los arriendos automáticos
   arriendo_automatico?: boolean; // true = el arriendo se anota solo cada mes
   contratos: ContratoArriendo[];
   contrato: ContratoArriendo | null; // contrato vigente (null = desocupada o uso propio)
@@ -122,7 +124,7 @@ export function usePropiedades() {
       supabase.from("deudas").select("*"),
       todo(() => supabase.from("cuotas_deuda").select("id, deuda_id, numero_cuota, cuota_total, valor_pagado, fecha_vencimiento, estado").eq("estado", "pendiente").order("numero_cuota").order("id")),
       todo(() => supabase.from("gastos").select("id, item, valor, valor_cop, fecha, propiedad_id, borrado").not("propiedad_id", "is", null).order("id")),
-      todo(() => supabase.from("pagos_deuda").select("id, deuda_id, valor, fecha, origen").order("id")),
+      todo(() => supabase.from("pagos_deuda").select("id, deuda_id, valor, fecha, origen, arriendo_id").order("id")),
       supabase.from("contratos_arriendo").select("*"),
       cargarVinculos(),
     ]);
@@ -146,7 +148,10 @@ export function usePropiedades() {
     const pagos = ((rPag.error ? [] : rPag.data) ?? []).filter((p: any) => p.origen !== "registro_inicial") as any[];
 
     const combinadas: PropiedadConDetalle[] = (rP.data ?? []).map((p: any) => {
-      const arriendos = (rA.data ?? []).filter((a: any) => a.propiedad_id === p.id) as ArriendoRow[];
+      const arriendos = ((rA.data ?? []).filter((a: any) => a.propiedad_id === p.id) as ArriendoRow[]).map((a) => ({
+        ...a,
+        abonado: pagos.filter((x: any) => x.arriendo_id === a.id).reduce((t: number, x: any) => t + Number(x.valor), 0),
+      }));
       const pctDe = new Map(vinculos.filter((v) => v.tipo === "propiedad" && v.activo_id === p.id).map((v) => [v.deuda_id, v.porcentaje]));
       const deudasProp = deudas.filter((d) => pctDe.has(d.id));
       const creditos: CreditoDePropiedad[] = deudasProp.map((d) => {
@@ -416,6 +421,24 @@ export function usePropiedades() {
     await cargar();
   }
 
+  /** Manda (todo o parte de) un arriendo ya recibido a un crédito: queda como pago del crédito. */
+  async function enviarArriendoACredito(a: ArriendoRow, deudaId: string, valor: number) {
+    await exigirMesAbierto(a.mes, a.fecha);
+    const libre = Number(a.monto) - Number(a.abonado ?? 0);
+    if (!(valor > 0)) throw new Error("Escribe un valor mayor que cero.");
+    if (valor > libre + 0.5) throw new Error(`De este arriendo solo quedan ${Math.round(libre).toLocaleString("es-CO")} por enviar a un crédito.`);
+    const prop = propiedades.find((x) => x.id === a.propiedad_id);
+    await registrarPagoDeuda({ deudaId, valor, fecha: a.fecha, origen: "arriendo", pagadoPor: `Arriendo ${prop?.nombre ?? ""}`.trim(), arriendoId: a.id });
+    await cargar();
+  }
+
+  /** Crédito al que van automáticamente los arriendos de esta propiedad (null = ninguno). */
+  async function fijarDestinoAutomatico(propiedadId: string, deudaId: string | null) {
+    const { error: err } = await supabase.from("propiedades").update({ arriendo_deuda_id: deudaId }).eq("id", propiedadId);
+    if (err) throw new Error(err.message.includes("arriendo_deuda_id") ? "Falta correr el archivo supabase_arriendo_credito.sql en Supabase." : err.message);
+    await cargar();
+  }
+
   /** Borra un arriendo mal registrado (si pagó un crédito, ese pago también se borra). */
   async function eliminarArriendo(a: ArriendoRow) {
     await exigirMesAbierto(a.mes, a.fecha);
@@ -445,6 +468,8 @@ export function usePropiedades() {
     terminarContrato,
     eliminarContrato,
     registrarArriendoRecibido,
+    enviarArriendoACredito,
+    fijarDestinoAutomatico,
     eliminarArriendo,
     guardarIpc,
     recargar: cargar,
