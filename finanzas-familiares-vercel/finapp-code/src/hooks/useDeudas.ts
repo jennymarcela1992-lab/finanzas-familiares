@@ -520,7 +520,7 @@ export function useDeudas() {
    *  - mantiene "cuota": se paga la misma cuota y aumenta el número de cuotas.
    *  - mantiene "plazo": se termina en la misma fecha y sube la cuota.
    */
-  async function registrarDesembolso(deudaId: string, valor: number, fecha: string, mantiene: "cuota" | "plazo", nota?: string) {
+  async function registrarDesembolso(deudaId: string, valor: number, fecha: string, mantiene: "cuota" | "plazo", nota?: string): Promise<string> {
     const { data: creado, error: err } = await supabase
       .from("desembolsos_deuda")
       .insert({ deuda_id: deudaId, valor: Math.round(valor), fecha, mantiene, nota: nota ?? null, registrado_por: await nombreUsuario() })
@@ -534,11 +534,13 @@ export function useDeudas() {
       throw e;
     }
     await cargar();
+    return String(creado.id);
   }
 
   async function eliminarDesembolso(x: DesembolsoRow) {
     const { error: err } = await supabase.from("desembolsos_deuda").delete().eq("id", x.id);
     chequear(err, "No se pudo borrar el aumento");
+    await supabase.from("destinos_prestamo").delete().eq("desembolso_id", String(x.id));
     await recalcularPendientes(x.deuda_id, { mantenerCuota: x.mantiene === "cuota" });
     await cargar();
   }

@@ -14,6 +14,8 @@ import { colors, spacing, typography, radius } from "../../theme/theme";
 import { aNumero } from "../../utils/numeros";
 import FechaInput from "../../components/FechaInput";
 import TablaAmortizacion from "../../components/TablaAmortizacion";
+import DestinoPrestamo, { ElegirDestino } from "../../components/DestinoPrestamo";
+import { TipoDestino, OpcionesDestino, cargarOpciones, agregarDestino } from "../../utils/destinosPrestamo";
 import {
   TipoTasa,
   TIPOS_TASA,
@@ -77,6 +79,7 @@ export default function DeudasScreen() {
   const [abonoEn, setAbonoEn] = useState<string | null>(null);
   const [pagoEn, setPagoEn] = useState<string | null>(null);
   const [aumentoEn, setAumentoEn] = useState<string | null>(null);
+  const [destinoEn, setDestinoEn] = useState<string | null>(null);
   const [cambioAbonoEn, setCambioAbonoEn] = useState<string | null>(null);
   const [vista, setVista] = useState<"tabla" | "lista" | "pagos">("tabla");
   const [yaPagadasEn, setYaPagadasEn] = useState<string | null>(null);
@@ -716,12 +719,17 @@ export default function DeudasScreen() {
             </ScrollView>
             )}
 
+            <TouchableOpacity onPress={() => setDestinoEn(destinoEn === d.id ? null : d.id)} style={{ marginTop: spacing.sm }}>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: colors.primary }}>{destinoEn === d.id ? "Ocultar destino del préstamo" : "¿A dónde fue la plata de este préstamo?"}</Text>
+            </TouchableOpacity>
+            {destinoEn === d.id && <DestinoPrestamo deudaId={d.id} desembolsoId={null} total={Number(d.valor_inicial)} titulo="Destino del préstamo inicial" />}
+
             {d.desembolsos.length > 0 && (
               <View style={{ marginTop: spacing.md }}>
                 <Text style={styles.label}>Aumentos del préstamo</Text>
                 {d.desembolsos.map((x) => (
+                  <View key={x.id}>
                   <TouchableOpacity
-                    key={x.id}
                     style={styles.cuotaRow}
                     onPress={() =>
                       Alert.alert("Borrar aumento", `¿Borrar el aumento de ${pesos(Number(x.valor))} del ${formatoFecha(x.fecha)}? Las cuotas se recalculan.`, [
@@ -738,6 +746,8 @@ export default function DeudasScreen() {
                     </Text>
                     <Ionicons name="close-circle-outline" size={16} color={colors.textMuted} />
                   </TouchableOpacity>
+                  <DestinoPrestamo deudaId={d.id} desembolsoId={String(x.id)} total={Number(x.valor)} />
+                  </View>
                 ))}
               </View>
             )}
@@ -946,6 +956,14 @@ function FormAbono({
   const [destino, setDestino] = useState<"capital" | "cuotas">("capital");
   const [persona, setPersona] = useState(yo || personas[0] || "");
   const [guardando, setGuardando] = useState(false);
+  const [conDestino, setConDestino] = useState(true);
+  const [tipoD, setTipoD] = useState<TipoDestino>("caja");
+  const [destinoD, setDestinoD] = useState<string | null>(null);
+  const [valorD, setValorD] = useState("");
+  const [opciones, setOpciones] = useState<OpcionesDestino>({ deudas: [], propiedades: [], vehiculos: [] });
+  React.useEffect(() => {
+    cargarOpciones().then(setOpciones).catch(() => undefined);
+  }, []);
   const base = cuotaBase(pendientes);
   const cuotaActual = proxima ? Number(proxima.capital) + Number(proxima.interes) + Number(proxima.seguro ?? 0) : 0;
   const totalPendiente = pendientes.reduce((s, c) => s + Number(c.cuota_total) - Number(c.valor_pagado ?? 0), 0);
@@ -1247,7 +1265,7 @@ function FormAumento({
 }: {
   deuda: DeudaConCuotas;
   onCerrar: () => void;
-  registrar: (id: string, valor: number, fecha: string, mantiene: "cuota" | "plazo", nota?: string) => Promise<void>;
+  registrar: (id: string, valor: number, fecha: string, mantiene: "cuota" | "plazo", nota?: string) => Promise<string>;
 }) {
   const pendientes = deuda.cuotas.filter((c) => c.estado === "pendiente");
   const proxima = pendientes[0];
@@ -1256,6 +1274,14 @@ function FormAumento({
   const [nota, setNota] = useState("");
   const [mantiene, setMantiene] = useState<"cuota" | "plazo">("cuota");
   const [guardando, setGuardando] = useState(false);
+  const [conDestino, setConDestino] = useState(true);
+  const [tipoD, setTipoD] = useState<TipoDestino>("caja");
+  const [destinoD, setDestinoD] = useState<string | null>(null);
+  const [valorD, setValorD] = useState("");
+  const [opciones, setOpciones] = useState<OpcionesDestino>({ deudas: [], propiedades: [], vehiculos: [] });
+  React.useEffect(() => {
+    cargarOpciones().then(setOpciones).catch(() => undefined);
+  }, []);
   const base = cuotaBase(pendientes);
   const cuotaActual = proxima ? Number(proxima.capital) + Number(proxima.interes) + Number(proxima.seguro ?? 0) : 0;
 
@@ -1273,9 +1299,19 @@ function FormAumento({
     if (!(v > 0)) return Alert.alert("Valor no válido", "Escribe cuánto aumenta el préstamo.");
     const elegido: any = mantiene === "cuota" ? sim?.cuota : sim?.plazo;
     if (elegido?.error) return Alert.alert("No es posible", `${elegido.error} Elige "Mantener el plazo" o aumenta la cuota.`);
+    const vd = aNumero(valorD) || v;
+    if (conDestino && vd > v + 0.5) return Alert.alert("Valor no válido", "El valor del destino no puede ser mayor que el aumento.");
+    if (conDestino && ["credito", "propiedad", "vehiculo"].includes(tipoD) && !destinoD) return Alert.alert("Falta el destino", "Elige a cuál crédito, propiedad o vehículo va el dinero.");
     setGuardando(true);
     try {
-      await registrar(deuda.id, v, fecha, mantiene, nota.trim() || undefined);
+      const nuevoId = await registrar(deuda.id, v, fecha, mantiene, nota.trim() || undefined);
+      if (conDestino) {
+        try {
+          await agregarDestino({ deudaId: deuda.id, desembolsoId: nuevoId, tipo: tipoD, destinoId: destinoD, valor: vd, nota: nota.trim() || undefined, fecha });
+        } catch (e: any) {
+          Alert.alert("Aumento registrado", `El aumento quedó registrado, pero no se pudo guardar el destino: ${e.message}`);
+        }
+      }
       onCerrar();
     } catch (e: any) {
       Alert.alert("Error", e.message ?? "No se pudo registrar el aumento.");
@@ -1295,6 +1331,18 @@ function FormAumento({
       <Text style={styles.label}>Fecha en que recibieron el dinero</Text>
       <FechaInput value={fecha} onChange={setFecha} />
       <TextInput style={styles.input} placeholder="Nota (opcional, ej. para el carro)" placeholderTextColor={colors.textMuted} value={nota} onChangeText={setNota} />
+
+      <View style={styles.switchFila}>
+        <Text style={[typography.body, { flex: 1 }]}>Indicar a dónde va este dinero (caja, un crédito, un apartamento, un vehículo...)</Text>
+        <Switch value={conDestino} onValueChange={setConDestino} trackColor={{ true: colors.primary }} />
+      </View>
+      {conDestino && (
+        <View>
+          <ElegirDestino opciones={opciones} tipo={tipoD} setTipo={setTipoD} destinoId={destinoD} setDestinoId={setDestinoD} excluirDeudaId={deuda.id} />
+          <TextInput style={styles.input} placeholder="Cuánto va a este destino (vacío = todo el aumento)" placeholderTextColor={colors.textMuted} value={valorD} onChangeText={setValorD} keyboardType="numeric" />
+          <Text style={styles.ayuda}>Si el dinero se reparte en varios destinos, registra el principal aquí y agrega los demás después desde "Aumentos del préstamo".</Text>
+        </View>
+      )}
 
       <TouchableOpacity style={[styles.opcion, mantiene === "cuota" && styles.opcionActiva]} onPress={() => setMantiene("cuota")}>
         <Ionicons name={mantiene === "cuota" ? "radio-button-on" : "radio-button-off"} size={18} color={colors.primary} />

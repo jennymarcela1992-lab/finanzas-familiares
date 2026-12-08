@@ -59,6 +59,15 @@ export interface VehiculoConResumen {
   dia_descanso: number;
   genera_ingresos: boolean; // false = uso propio: solo patrimonio y gastos
   valor_comercial: number | null;
+  color?: string | null;
+  marca_modelo?: string | null;
+  motor?: string | null;
+  chasis?: string | null;
+  valor_compra?: number | null;
+  fecha_compra?: string | null;
+  factura?: string | null;
+  prenda?: string | null;
+  propietarios?: string | null;
   creditos: { deuda_id: string; nombre: string; porcentaje: number }[];
   pagos: PagoVehiculoRow[];
   picoPlaca: PicoPlacaRow[];
@@ -80,6 +89,15 @@ export interface DatosVehiculo {
   diaDescanso: number;
   generaIngresos: boolean;
   valorComercial?: number | null;
+  marcaModelo?: string;
+  color?: string;
+  motor?: string;
+  chasis?: string;
+  valorCompra?: number | null;
+  fechaCompra?: string;
+  factura?: string;
+  prenda?: string;
+  propietarios?: string;
 }
 
 const diaSemanaDe = (f: string) => new Date(Date.UTC(Number(f.slice(0, 4)), Number(f.slice(5, 7)) - 1, Number(f.slice(8, 10)))).getUTCDay();
@@ -196,6 +214,19 @@ export function useVehiculos() {
   }, [cargar]);
 
   function filaV(d: DatosVehiculo) {
+    const extras: Record<string, any> = {};
+    const poner = (k: string, v: any) => {
+      if (v !== undefined && v !== null && v !== "") extras[k] = v;
+    };
+    poner("marca_modelo", d.marcaModelo?.trim());
+    poner("color", d.color?.trim());
+    poner("motor", d.motor?.trim());
+    poner("chasis", d.chasis?.trim());
+    poner("valor_compra", d.valorCompra);
+    poner("fecha_compra", d.fechaCompra);
+    poner("factura", d.factura?.trim());
+    poner("prenda", d.prenda?.trim());
+    poner("propietarios", d.propietarios?.trim());
     return {
       nombre: d.nombre,
       placa: d.placa ?? null,
@@ -204,6 +235,8 @@ export function useVehiculos() {
       dia_descanso: d.diaDescanso,
       genera_ingresos: d.generaIngresos,
       valor_comercial: d.valorComercial ?? null,
+      // columnas nuevas: solo se envían si tienen datos (así no fallan si falta correr el SQL)
+      ...extras,
     };
   }
 

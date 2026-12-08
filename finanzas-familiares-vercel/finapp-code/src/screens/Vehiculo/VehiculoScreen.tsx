@@ -9,6 +9,7 @@ import Card from "../../components/Card";
 import PrimaryButton from "../../components/PrimaryButton";
 import FechaInput from "../../components/FechaInput";
 import { colors, spacing, typography, radius } from "../../theme/theme";
+import { cargarDestinos, cargarOpciones, DestinoPrestamoRow, OpcionesDestino } from "../../utils/destinosPrestamo";
 import { aNumero } from "../../utils/numeros";
 import { formatoFecha, pesos, hoyISO, sumarMeses } from "../../utils/amortizacion";
 
@@ -26,7 +27,7 @@ const COLOR_DIA: Record<string, { bg: string; fg: string }> = {
   futuro: { bg: colors.surface, fg: colors.textMuted },
 };
 
-const FORM_VACIO = { nombre: "", placa: "", arrendatario: "", cuota: "", descanso: 0, generaIngresos: true, valorComercial: "" };
+const FORM_VACIO = { nombre: "", placa: "", arrendatario: "", cuota: "", descanso: 0, generaIngresos: true, valorComercial: "", marcaModelo: "", color: "", motor: "", chasis: "", valorCompra: "", fechaCompra: "", factura: "", prenda: "", propietarios: "" };
 
 export default function VehiculoScreen() {
   const { vehiculos, cargando, error, crearVehiculo, editarVehiculo, eliminarVehiculo, registrarDia, registrarVarios, borrarDia, agregarPicoPlaca, borrarPicoPlaca, recargar } = useVehiculos();
@@ -71,6 +72,15 @@ export default function VehiculoScreen() {
       descanso: Number(v.dia_descanso ?? 0),
       generaIngresos: v.genera_ingresos,
       valorComercial: v.valor_comercial ? Math.round(Number(v.valor_comercial)).toLocaleString("es-CO") : "",
+      marcaModelo: v.marca_modelo ?? "",
+      color: v.color ?? "",
+      motor: v.motor ?? "",
+      chasis: v.chasis ?? "",
+      valorCompra: v.valor_compra ? Math.round(Number(v.valor_compra)).toLocaleString("es-CO") : "",
+      fechaCompra: v.fecha_compra ? String(v.fecha_compra).slice(0, 10) : "",
+      factura: v.factura ?? "",
+      prenda: v.prenda ?? "",
+      propietarios: v.propietarios ?? "",
     });
     setEditandoId(v.id);
     setMostrarForm(true);
@@ -88,6 +98,15 @@ export default function VehiculoScreen() {
       diaDescanso: form.descanso,
       generaIngresos: form.generaIngresos,
       valorComercial: aNumero(form.valorComercial) || null,
+      marcaModelo: form.marcaModelo,
+      color: form.color,
+      motor: form.motor,
+      chasis: form.chasis,
+      valorCompra: aNumero(form.valorCompra) || null,
+      fechaCompra: form.fechaCompra || undefined,
+      factura: form.factura,
+      prenda: form.prenda,
+      propietarios: form.propietarios,
     };
     setGuardando(true);
     try {
@@ -215,6 +234,7 @@ export default function VehiculoScreen() {
             <Ionicons name="trash-outline" size={18} color={colors.danger} />
           </TouchableOpacity>
         </View>
+        <DetalleCompra v={v} />
         {v.creditos.map((c) => (
           <Text key={c.deuda_id} style={styles.listaTxt}>
             Crédito {c.nombre}: le corresponde el {Math.round(c.porcentaje * 100) / 100}%
@@ -277,6 +297,7 @@ export default function VehiculoScreen() {
             <Ionicons name="trash-outline" size={18} color={colors.danger} />
           </TouchableOpacity>
         </View>
+        <DetalleCompra v={v} />
 
         <View style={styles.resumen}>
           <Mini t="Esperado" v={pesos(esperado)} />
@@ -416,6 +437,17 @@ export default function VehiculoScreen() {
             <TextInput style={styles.input} placeholder="Placa" placeholderTextColor={colors.textMuted} value={form.placa} onChangeText={(t) => setForm({ ...form, placa: t })} />
             <Text style={styles.label}>Valor comercial (suma al patrimonio)</Text>
             <TextInput style={styles.input} placeholder="Ej. 60.000.000" placeholderTextColor={colors.textMuted} value={form.valorComercial} onChangeText={(t) => setForm({ ...form, valorComercial: t })} keyboardType="numeric" />
+            <Text style={styles.label}>Datos de la compra (opcionales)</Text>
+            <TextInput style={styles.input} placeholder="Marca, línea y modelo (ej. Great Wall H6 2028)" placeholderTextColor={colors.textMuted} value={form.marcaModelo} onChangeText={(t) => setForm({ ...form, marcaModelo: t })} />
+            <TextInput style={styles.input} placeholder="Color" placeholderTextColor={colors.textMuted} value={form.color} onChangeText={(t) => setForm({ ...form, color: t })} />
+            <TextInput style={styles.input} placeholder="Número de motor" placeholderTextColor={colors.textMuted} value={form.motor} onChangeText={(t) => setForm({ ...form, motor: t })} autoCapitalize="characters" />
+            <TextInput style={styles.input} placeholder="Chasis / VIN" placeholderTextColor={colors.textMuted} value={form.chasis} onChangeText={(t) => setForm({ ...form, chasis: t })} autoCapitalize="characters" />
+            <TextInput style={styles.input} placeholder="Valor de compra" placeholderTextColor={colors.textMuted} value={form.valorCompra} onChangeText={(t) => setForm({ ...form, valorCompra: t })} keyboardType="numeric" />
+            <Text style={styles.label}>Fecha de compra</Text>
+            <FechaInput value={form.fechaCompra || hoyISO()} onChange={(f) => setForm({ ...form, fechaCompra: f })} />
+            <TextInput style={styles.input} placeholder="Factura (número)" placeholderTextColor={colors.textMuted} value={form.factura} onChangeText={(t) => setForm({ ...form, factura: t })} />
+            <TextInput style={styles.input} placeholder="Prenda (ej. Banco Finandina) si tiene crédito" placeholderTextColor={colors.textMuted} value={form.prenda} onChangeText={(t) => setForm({ ...form, prenda: t })} />
+            <TextInput style={styles.input} placeholder="Propietarios (a nombre de quién está)" placeholderTextColor={colors.textMuted} value={form.propietarios} onChangeText={(t) => setForm({ ...form, propietarios: t })} />
             <View style={styles.switchFila}>
               <Text style={[typography.body, { flex: 1 }]}>Se renta (genera ingresos diarios). Apágalo si es de uso propio: solo suma a patrimonio y gastos.</Text>
               <Switch value={form.generaIngresos} onValueChange={(b) => setForm({ ...form, generaIngresos: b })} trackColor={{ true: colors.primary }} />
@@ -512,6 +544,39 @@ export default function VehiculoScreen() {
           </View>
         </View>
       </Modal>
+    </View>
+  );
+}
+
+/** Datos de la compra y préstamos que financiaron el vehículo. */
+function DetalleCompra({ v }: { v: VehiculoConResumen }) {
+  const [filas, setFilas] = useState<DestinoPrestamoRow[]>([]);
+  const [deudas, setDeudas] = useState<OpcionesDestino>({ deudas: [], propiedades: [], vehiculos: [] });
+  React.useEffect(() => {
+    cargarDestinos({ vehiculoId: v.id }).then((r) => setFilas(r.filas));
+    cargarOpciones().then(setDeudas);
+  }, [v.id]);
+  const lineas: string[] = [];
+  if (v.marca_modelo) lineas.push(v.marca_modelo);
+  if (v.color) lineas.push(`Color ${v.color}`);
+  if (v.valor_compra) lineas.push(`Comprado por ${pesos(Number(v.valor_compra))}${v.fecha_compra ? ` el ${formatoFecha(String(v.fecha_compra).slice(0, 10))}` : ""}`);
+  if (v.factura) lineas.push(`Factura ${v.factura}`);
+  if (v.motor) lineas.push(`Motor ${v.motor}`);
+  if (v.chasis) lineas.push(`Chasis ${v.chasis}`);
+  if (v.prenda) lineas.push(`Prenda: ${v.prenda}`);
+  if (v.propietarios) lineas.push(`Propietarios: ${v.propietarios}`);
+  return (
+    <View style={{ marginTop: spacing.xs }}>
+      {lineas.map((t) => (
+        <Text key={t} style={styles.listaTxt}>
+          {t}
+        </Text>
+      ))}
+      {filas.map((f) => (
+        <Text key={f.id} style={[styles.listaTxt, { color: colors.primary }]}>
+          Pagado con préstamo {deudas.deudas.find((d) => d.id === f.deuda_id)?.nombre ?? ""}: {pesos(f.valor)}
+        </Text>
+      ))}
     </View>
   );
 }
